@@ -123,7 +123,12 @@ There are some bugs of rounding mode in v0.1 version and we fixed them in v0.2.
 Currently, we have not found any known issues with this IP core. If you encounter any problems or bugs, please report them by opening an issue in this repository.
 
 ## License
-This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
+All hardware designs, RTL sources, constraints, and scripts in this repository are licensed under the Solderpad Hardware License, Version 2.1 (`Apache-2.0 WITH SHL-2.1`).
+
+- See [LICENSE.SHL-2.1](LICENSE.SHL-2.1) for the Solderpad Hardware License v2.1 terms.
+- See [LICENSE](LICENSE) for the underlying Apache License, Version 2.0 terms.
+
+At your option, you may also treat this work as licensed under the standard Apache License, Version 2.0.
 
 ## Contributing
 Contributions are welcome! If you find any issues or have suggestions for improvements, please open an issue or submit a pull request.
