@@ -22,8 +22,8 @@
 // AUTHOR:    Onodera Tsusaki
 // EMAIL:     apertureelectronic@outlook.com
 //-------------------------------------------------------------------------
-// RELEASE VERSION: 0.2
-// VERSION DESCRIPTION: Corner-cases fixed Edition
+// RELEASE VERSION: 0.3
+// VERSION DESCRIPTION: Fix some linting problems
 //-------------------------------------------------------------------------
 // RELEASES:
 // VERSION    AUTHOR        RELEASE DATE  DESCRIPTION
@@ -32,6 +32,7 @@
 //                                        underflow and overflow.
 //                                        Use padded full product to provide
 //                                        GRS bits when mantissa width is small
+// 0.3        O. Tsusaki    2026/12/11    Fix some linting problems
 //-------------------------------------------------------------------------
 // PURPOSE: Arithmetic logic unit (stage) for pipelined floating point multiplier
 //
@@ -81,16 +82,19 @@ import hsf2_typedef_pkg::*;
 `HSF2_EXT_MANT_TYPEDEF(MANTISSA_WIDTH);
 `HSF2_PROD_MANT_TYPEDEF(MANTISSA_WIDTH);
 
-localparam                                  PROD_COUT_BIT     = $bits(fp_prod_mant_t) - 1;
-localparam                                  PROD_EXT_MANT_MSB = PROD_COUT_BIT - 1;
-localparam                                  PROD_GUARD_BIT    = PROD_EXT_MANT_MSB - $bits(fp_ext_mant_t);
-localparam                                  PROD_ROUND_BIT    = PROD_GUARD_BIT - 1;
-localparam                                  PROD_STICKY_MSB   = PROD_ROUND_BIT - 1;
+localparam int                              PROD_COUT_BIT     = $bits(fp_prod_mant_t) - 1;
+localparam int                              PROD_EXT_MANT_MSB = PROD_COUT_BIT - 1;
+localparam int                              PROD_GUARD_BIT    = PROD_EXT_MANT_MSB - $bits(fp_ext_mant_t);
+localparam int                              PROD_ROUND_BIT    = PROD_GUARD_BIT - 1;
+localparam int                              PROD_STICKY_MSB   = PROD_ROUND_BIT - 1;
 
 typedef logic [LZC_WIDTH - 1:0] lzc_t;
 typedef logic signed [REXP_WIDTH - 1:0] rexp_t;
 typedef logic signed [REXP_SUM_WIDTH - 1:0] prod_rexp_t;
 typedef logic [$bits(fp_prod_mant_t) - 1 + 2:0] fp_prod_mant_pad_t;
+
+// For linter: avoid unused bits
+logic                                       _unused_ok;
 
 // FP format structure
 fp_s                                        op_a_fp;
@@ -284,5 +288,8 @@ assign prod_exp_out                   = prod_exp;
 // Fix in 0.2, remove the early determination of underflow and overflow
 assign flags_out.result_inf           = sr_pre_inf;
 assign flags_out.result_zero          = sr_pre_zero;
+
+// For linter: avoid unused bits
+assign _unused_ok                     = &{1'b0, op_a_fp.sign, op_b_fp.sign};
 
 endmodule : hsf2_alu

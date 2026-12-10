@@ -22,8 +22,8 @@
 // AUTHOR:    Onodera Tsusaki
 // EMAIL:     apertureelectronic@outlook.com
 //-------------------------------------------------------------------------
-// RELEASE VERSION: 0.2
-// VERSION DESCRIPTION: Corner-cases fixed Edition
+// RELEASE VERSION: 0.3
+// VERSION DESCRIPTION: Fix some linting problems
 //-------------------------------------------------------------------------
 // RELEASES:
 // VERSION    AUTHOR        RELEASE DATE  DESCRIPTION
@@ -33,6 +33,7 @@
 //                                        Renorm stage only provides finite
 //                                        overflow flag.
 //                                        Hold the sign for zero result.
+// 0.3        O. Tsusaki    2026/12/11    Fix some linting problems
 //-------------------------------------------------------------------------
 // PURPOSE: Re-normalize stage for pipelined floating point multiplier
 //
@@ -90,6 +91,9 @@ typedef struct packed
     fp_ext_mant_t ext_mant;
 } fp_carry_mant_t;
 
+// For linter: avoid unused bits
+logic                    _unused_ok;
+
 // Normalization overflow flag (carry out)
 logic                    norm_ovfl;
 rexp_t                   rexp_carried;
@@ -108,7 +112,7 @@ fp_exp_t                 result_exp;
 // Normalization overflow detection
 //  If the product has a carry out, we should right shift the mantissa 1 bit,
 //  and increase the result exponent
-// Note: We do not confirm overflow directly now in 0.2 fix. 
+// Note: We do not confirm overflow directly now in 0.2 fix.
 //       Renorm stage only provides 'infinite overflow' flag,
 //       and the post-proc stage will determine the overflow by rounding mode.
 assign norm_ovfl                    = flags_in.prod_cout;
@@ -122,8 +126,8 @@ assign result_denorm                = rexp_carried < 'sd1;
 
 always_comb begin : rsft_amount_dete
     unique case ({result_denorm, norm_ovfl})
-        2'b11: rsft_amount = urexp_t'(-rexp_carried + 'sd1 + 'sd1); // Right shift 1 bit + exponent + 1
-        2'b10: rsft_amount = urexp_t'(-rexp_carried + 'sd1);        // Right shift exponent + 1
+        2'b11: rsft_amount = urexp_t'(rexp_t'(2) -rexp_carried); // Right shift 1 bit + exponent + 1
+        2'b10: rsft_amount = urexp_t'(rexp_t'(1) -rexp_carried);        // Right shift exponent + 1
         2'b01: rsft_amount = urexp_t'('sd1);                        // Right shift 1 bit
         2'b00: rsft_amount = '0;
     endcase
@@ -184,5 +188,8 @@ end : grs_out
 assign flags_out.result_sign        = flags_in.result_sign;
 assign flags_out.result_inf         = flags_in.result_inf;
 assign flags_out.result_nan         = flags_in.result_nan;
+
+// For linter: avoid unused bits
+assign _unused_ok                   = &{1'b0, carry_mant_rsft_out.carry_out};
 
 endmodule : hsf2_renorm
