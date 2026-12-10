@@ -1,11 +1,26 @@
 # HSF2 Pipelined Floating Point Multiplier (FPMUL-PIPE)
 
+[![License: MIT](https://img.shields.io/badge/License-SHL--2.1-blue.svg)](LICENSE)
+[![Language: SystemVerilog](https://img.shields.io/badge/Language-SystemVerilog-informational.svg)](proj)
+[![Package Manager: FuseSoC](https://img.shields.io/badge/Package%20Manager-FuseSoC-success.svg)](https://github.com/olofk/fusesoc)
+[![CI Lint & Sim](https://github.com/hasu-ic-club/hsf2-fpmul-pipe/actions/workflows/ci-lint-sim-verilator.yml/badge.svg)](https://github.com/hasu-ic-club/hsf2-fpmul-pipe/actions/workflows/ci-lint-sim-verilator.yml)
+
 HSF2 is a pipelined parameterized ANY-precision floating point multiplier designed for high-performance computing applications. 
 It can be configured to support various floating point formats by adjusting the parameters for exponent and mantissa widths.
 
 This IP is pipelined to achieve high throughput, making it suitable for applications requiring fast floating point arithmetic operations.
 
-## Updates in Nov. 23, 2026
+## Recent Updates
+### Dec 10, 2026
+We've found some performance problems of our architecture design. We would optimize this in future.
+
+We've migrated from the MIT License to the **SHL-2.1 License**!
+
+Don't worry, SHL-2.1 is a hardware-focused license based on Apache License 2.0, designed to remain just as permissive as the MIT License while addressing the specific needs of hardware design.
+
+For more details, please refer to the [License](#license) section.
+
+### Nov 23, 2026
 
 Version 0.2 includes the following fixes.
 
@@ -21,101 +36,138 @@ We've updated the reference model and enabled a new regression flow. A single co
 All modifications and suggestions produced by AI are subject to our manual review and approval. We remain actively involved throughout the process, ensuring that we fully understand, verify, and maintain control over all AI-generated content and changes.*
 
 ## Features
-- Fully pipelined architecture w/ II = 1
-- Parameterized exponent and mantissa widths
-- Parameterized rounding modes, supporting multiple IEEE 754 rounding modes, including:
-    - Round to Nearest Even
-    - Round towards Zero
-    - Round towards Positive Infinity
-    - Round towards Negative Infinity
-- Exception compatible: NaN/Infinity input and output
+- Fully pipelined architecture with II = 1
+- Parameterized exponent and mantissa widths (`EXPONENT_WIDTH`: 1–32, `MANTISSA_WIDTH`: 1–128)
+- Parameterized IEEE 754 rounding modes (`FP_ROUND_MODE`):
+  - Round to Nearest, Ties to Even (`0`)
+  - Round Toward Zero (`1`)
+  - Round Toward Positive Infinity (`2`)
+  - Round Toward Negative Infinity (`3`)
+- Full IEEE 754 exception handling for NaN, Infinity, signed zeros, and subnormal operands/results
+- Multi-simulator Cocotb verification (Verilator, Cadence Xcelium, Synopsys VCS) and multi-tool static lint (Slang, Verilator, Verible)
 
 
 ## Getting Started
-### FuseSoC and Cocotb Requirements
-This IP organized with [FuseSoC](https://github.com/olofk/fusesoc), a package manager and build system for HDL code.
-To build and simulate the IP core, you need to have following requirements installed:
-- fusesoc
-- numpy
-- pytest
-- cocotb
+### Environment Requirements
+This IP is organized with [FuseSoC](https://github.com/olofk/fusesoc) and verified using **Pytest + FuseSoC + Edalize + Cocotb 2.0** (requires Python `>= 3.10`).
 
-You can simply use `uv` or other Python virtual environment tools to create a new environment,
-then install the requirements with pip:
+Install the Python environment with `uv` (recommended) or `pip`:
+
+```bash
+# Recommended: uv
+uv sync
+
+# Or standard pip inside a virtual environment
+pip install -e .
 ```
-pip install fusesoc numpy pytest cocotb
-```
-All required programs will be automatically fetched by install these packages.
+
+External EDA tools expected on `PATH`:
+- **Simulation**: `verilator` (default, `>= 5.x`), `xrun` (Cadence Xcelium), `vcs` (Synopsys VCS)
+- **Static Lint**: `slang`, `verilator`, `verible-verilog-lint` (missing linters are automatically skipped)
 
 ### RTL Infrastructure Dependencies
-This IP core depends on the [RTL Infrastructure Library](https://github.com/hasu-ic-club/hasunosora-hdl-infra) provided by Hasunosora IC Design Club. 
+This IP core depends on the [Hasunosora HDL Infrastructure Library](https://github.com/hasu-ic-club/hasunosora-hdl-infra).
+The library is pre-configured in [`fusesoc.conf`](fusesoc.conf). Fetch or update it before running lint or simulation:
 
-The git URL of the library is already registered in the FuseSoC configuration file `~/.fusesoc/config` of the repository. So if you have set up FuseSoC correctly, it can automatically fetch the library when building the IP core.
+```bash
+uv run fusesoc --config=fusesoc.conf library update
+```
+### Running Lint and Simulation with Pytest
 
-### Building and Simulating the IP Core
+Run commands from the repository root:
 
-The Makefile uses FuseSoC's simulation flow to build the IP core and run the cocotb testbench with Cadence Xcelium. Run the commands below from the repository root.
+```bash
+# Run everything (static lint + all Cocotb simulations on Verilator)
+uv run pytest
 
-For a single configuration, use `make run`. The default is FP32 with round-to-nearest-even. You can select a different exponent width, mantissa width, or rounding mode on the command line.
+# Run static lint only (Slang, Verilator, Verible)
+uv run pytest -m lint
+uv run pytest -m lint --lint-tools=slang,verilator
 
-```sh
-make run
-make run EXPONENT_WIDTH=3 MANTISSA_WIDTH=6 FP_ROUND_MODE=3
+# Run Cocotb simulations only (default simulator: Verilator)
+uv run pytest -m sim
+
+# Filter by format or rounding mode
+uv run pytest -m sim -k "fp32_rne"
+uv run pytest -m sim -k "fp8"
+uv run pytest -m sim -k "rtn"
+
+# Switch simulator backend to Cadence Xcelium or Synopsys VCS
+uv run pytest -m sim --tool=xcelium -k "fp32_rne"
+uv run pytest -m sim --tool=vcs -k "fp32_rne"
+
+# Choose a stimulus profile (defined in test/sim_config.yaml: quick, default, long)
+uv run pytest -m sim --profile=quick
+uv run pytest -m sim --profile=long -k "fp32_rne"
+
+# Override RNG seed, random vector count, or extra simulation options
+uv run pytest -m sim -k "fp32_rne" --seed=12345 --cycles=500
+uv run pytest -m sim -k "e1m3_rne" --sim-opt exhaustive_bits=5 --sim-opt max_stall_cycles=2048
+
+# Run a single Cocotb test function inside a case
+COCOTB_TEST_FILTER=directed_extremes uv run pytest -m sim -k "fp32_rne"
+
+# Dump waveforms (auto-selects format per simulator, saved under build/pytest/)
+#   verilator -> dump.vcd | xcelium -> ida.db (fallback: waves.shm) | vcs -> waves.fsdb (fallback: waves.vpd)
+uv run pytest -m sim -k "fp32_rne" --waves
+uv run pytest -m sim -k "fp32_rne" --wave-format=fst
+uv run pytest -m sim -k "fp32_rne" --tool=xcelium --waves
+uv run pytest -m sim -k "fp32_rne" --tool=vcs --wave-format=vpd
 ```
 
-Use `FP_ROUND_MODE` to select the rounding mode.
+#### Pytest CLI Options
 
-| Rounding Mode | Number |
-|---------------|--------|
-| To nearest, ties to even | `0` |
-| Toward zero | `1` |
-| Toward positive infinity | `2` |
-| Toward negative infinity | `3` |
+| Option | Default | Description |
+| --- | --- | --- |
+| `--tool` | `verilator` | Simulator backend (`verilator`, `xcelium`, `vcs`, ...) |
+| `--profile` | `default` | Stimulus profile in [`test/sim_config.yaml`](test/sim_config.yaml) (`quick`, `default`, `long`) |
+| `--seed` | *(from config)* | Global RNG seed (integer or `random`) |
+| `--cycles` | *(from config)* | Override `random_cycles` (number of random vectors per test) |
+| `--sim-opt KEY=VALUE` | *(none)* | Repeatable override for `sim_config.yaml` options (e.g. `exhaustive_bits=6`, `max_stall_cycles=2048`, `min_drain_cycles=128`) |
+| `--waves` | `false` | Enable waveform capture (`vcd` / `ida` / `shm` / `fsdb` / `vpd`) |
+| `--wave-format` | `auto` | Explicit waveform format (`vcd`, `fst`, `ida`, `shm`, `fsdb`, `vpd`); implies `--waves` |
+| `--lint-tools` | `slang,verilator,verible` | Comma-separated linters enabled for [`test/test_ip.py`](test/test_ip.py) (`test_core_lint`) |
+| `--sim-config` | `test/sim_config.yaml` | Path to global simulation config YAML |
+| `--cases` | `proj/tb/cases.yaml` | Comma-separated path(s) to custom `cases.yaml` manifest(s) |
 
-To run a single test case, set `COCOTB_TEST_FILTER`.
+### Standalone Execution via FuseSoC
 
-```sh
-make run COCOTB_TEST_FILTER=directed_extremes
+You can also invoke the `lint` or `sim` targets directly through FuseSoC for arbitrary parameter combinations:
+
+```bash
+# Static Verilator lint
+uv run fusesoc --config=fusesoc.conf run --target=lint hasunosora:arith:fpmul_pipe
+
+# Standalone Cocotb simulation with Verilator
+PYTHONPATH="$PWD/proj/tb" \
+  uv run fusesoc --config=fusesoc.conf run --target=sim hasunosora:arith:fpmul_pipe \
+  --tool=verilator --EXPONENT_WIDTH=8 --MANTISSA_WIDTH=23 --FP_ROUND_MODE=0
 ```
 
-Use `make regression` to run the full matrix of ten formats and four rounding modes. To run a smaller matrix, pass `E:M` pairs in `FORMATS` and mode numbers in `ROUND_MODES`.
+#### Core Parameters (`sim` Target)
 
-```sh
-make regression
-make regression FORMATS="8:23 4:3" ROUND_MODES="0 3"
-```
-
-Build artifacts and `results.xml` are stored separately for each configuration, for example under `build/cocotb/sim/e8m23r0/` for the default run. Make reports a failure if a test fails or cocotb produces no results.
-
-For waveforms and RTL coverage, use the `sim_debug` target.
-
-```sh
-make run TARGET=sim_debug COCOTB_TEST_FILTER=directed_extremes
-```
-
-You can open the SHM waveform database in Indago. For the default configuration, look under `build/cocotb/sim_debug/e8m23r0/ida.db/`.
-
-### Using Other Simulators
-
-The supplied Makefile is set up for Xcelium. To run the same cocotb tests with another simulator, add a simulation target in `proj/hsf2_fpmul_pipe.core` and set `flow_options.tool` and the corresponding tool options for that simulator. Keep the cocotb test module, the simulation wrapper, and its three HDL parameters so you can run the same configurations.
-
-Use the cocotb launcher and waveform options supported by your simulator. The `sim_debug` target uses the Xcelium-specific script `proj/tb/script/xrun.tcl`. See the [FuseSoC documentation](https://fusesoc.readthedocs.io/en/stable/user/build_system/eda_flows.html) for details on configuring a simulation flow.
-
-If you run into trouble, feel free to open an issue. Pull requests adding support for other simulators are welcome!
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `EXPONENT_WIDTH` | `8` | Exponent bit width (1–32) |
+| `MANTISSA_WIDTH` | `23` | Mantissa bit width (1–128) |
+| `FP_ROUND_MODE` | `0` | `0`: RNE (ties to even), `1`: RTZ, `2`: RTP (+inf), `3`: RTN (-inf) |
 
 ## Testing
 
-Each configuration uses the same cocotb testbench to check the product bits and the NaN, infinity, and exception flags. The testbench uses the Python reference model for formats up to 64 bits and an exact integer calculation for wider formats.
+The regression manifest [`proj/tb/cases.yaml`](proj/tb/cases.yaml) covers **36 configurations**:
+- **9 formats × 4 rounding modes**: FP64 (`11:52`), FP32 (`8:23`), FP16 (`5:10`), BF16 (`8:7`), FP8 E4M3 (`4:3`), FP8 E5M2 (`5:2`), FP4 E2M1 (`2:1`), `E=1` edge (`1:3`), and `M=1` edge (`3:1`)
 
-| Test Case Name | Description |
-|----------------|-------------|
-| `directed_extremes` | Checks signed zeros, NaNs, infinities, and boundary cases for subnormal products, rounding, and overflow. |
-| `random_binary` | Generates random operand bit patterns across the entire encoding space, including special values. |
-| `random_finite` | Generates random finite operands with extra coverage near underflow and overflow boundaries. Adds input gaps and output backpressure. |
-| `exhaustive_small` | Checks every ordered pair of operand encodings for small formats. The default total operand width limit is 8 bits, including the sign bit. |
-| `flow_control` | Checks pipeline latency, full throughput, stability under backpressure, and reset with transactions in flight. |
+Each configuration runs the same 5 Cocotb tests in [`proj/tb/cocotb_hsf2_fpmul_pipe.py`](proj/tb/cocotb_hsf2_fpmul_pipe.py) against the arbitrary-precision Python reference model [`proj/tb/floating_point.py`](proj/tb/floating_point.py), checking the product bits along with the NaN, infinity, and exception flags:
 
-Use `HSF2_RANDOM_CASES` to set the number of vectors in each random test, `HSF2_SEED` to reproduce a run, and `HSF2_EXHAUSTIVE_BITS` to adjust the width limit for exhaustive testing.
+| Test Function | Description |
+| --- | --- |
+| `directed_extremes` | Checks signed zeros, NaNs, infinities, midpoint tie-breaking and sticky bits, overflow boundaries, subnormal rounding/promotion, underflow to zero, extreme exponent cancellation (huge × tiny), and denormalization right-shift boundaries. |
+| `random_binary` | Generates uniform random operand bit patterns across the entire encoding space, including special values. |
+| `random_finite` | Generates finite operands biased toward boundary exponents, near-overflow/near-min-normal product exponents, and denormalization right-shift boundaries, with input gaps (`0.85`) and output backpressure (`0.70`). |
+| `exhaustive_small_width` | Checks every ordered pair of operand encodings for small formats up to `exhaustive_bits` total width (default `5` bits, covering `fp4_e2m1`, `e1m3`, and `e3m1`). |
+| `flow_control` | Verifies exact pipeline latency and II = 1 streaming, stall stability and full-capacity buffering under output backpressure, and mid-flight reset flushing. |
+
+Stimulus profiles (`quick`: 200 random vectors, `default`: 2000, `long`: 100000), `seed`, `reset_cycles`, `clk_period_ns`, `exhaustive_bits`, `max_stall_cycles`, and `min_drain_cycles` are configured in [`test/sim_config.yaml`](test/sim_config.yaml).
 
 ## Known Issues
 There are some bugs of rounding mode in v0.1 version and we fixed them in v0.2.

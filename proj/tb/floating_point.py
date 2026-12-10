@@ -1,3 +1,27 @@
+#+FHDR--------------------------------------------------------------------
+# Copyright 2025-2026 Hasunosora IC Design Club
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+# http://www.apache.org/licenses/LICENSE-2.0
+#-------------------------------------------------------------------------
+# FILE NAME: floating_point.py
+# AUTHOR:    Onodera Tsusaki
+# EMAIL:     apertureelectronic@outlook.com
+#-------------------------------------------------------------------------
+# RELEASE VERSION: 1.0
+# VERSION DESCRIPTION: First Edition
+#-------------------------------------------------------------------------
+# RELEASES:
+# VERSION    AUTHOR        RELEASE DATE  DESCRIPTION
+# 1.0        O. Tsusaki    2026/12/08    First Edition
+#-------------------------------------------------------------------------
+# PURPOSE: Floating point arithmetic reference model for cocotb testbench.
+#
+#-FHDR--------------------------------------------------------------------
+
 import math
 import struct
 from enum import Enum
@@ -16,8 +40,8 @@ class FloatingPointGRS:
 
     def _get_extend_mantissa(self, mantissa):
         mantissa = mantissa << 3
-        extMantissa = mantissa | (self.guard << 2) | (self.round << 1) | self.sticky
-        return extMantissa
+        ext_mantissa = mantissa | (self.guard << 2) | (self.round << 1) | self.sticky
+        return ext_mantissa
 
     def set_grs_from_ext_mantissa(self, ext_mantissa):
         self.guard = (ext_mantissa >> 2) & 0x1
@@ -33,8 +57,8 @@ class FloatingPointGRS:
     def rshift_jam(value, shift):
         if shift >= value.bit_length():
             return int(value != 0)
-        lostBitsMask = (1 << shift) - 1
-        return (value >> shift) | (1 if (value & lostBitsMask) != 0 else 0)
+        lost_bits_mask = (1 << shift) - 1
+        return (value >> shift) | (1 if (value & lost_bits_mask) != 0 else 0)
 
     def rshift_with_grs(self, mantissa, shift):
         return self.set_grs_from_ext_mantissa(
@@ -44,9 +68,9 @@ class FloatingPointGRS:
         )
 
     def lshift_with_grs(self, mantissa, shift):
-        extMantissa = self._get_extend_mantissa(mantissa)
-        extMantissa <<= shift
-        return self.set_grs_from_ext_mantissa(extMantissa)
+        ext_mantissa = self._get_extend_mantissa(mantissa)
+        ext_mantissa <<= shift
+        return self.set_grs_from_ext_mantissa(ext_mantissa)
 
     def subtract_with_grs(self, substracted, mantissa):
         ext_sub = substracted << 3
@@ -97,7 +121,8 @@ class FloatingPoint:
         self.data = data
 
     def set_value(self, sign = 0, exponent = 0, mantissa = 0):
-        self.data = ((sign & 0x1) << (self.E + self.M)) | ((exponent & self.EXPONENT_ALL_ONES_MASK) << self.M) | (mantissa & self.MANTISSA_ALL_ONES_MASK)
+        self.data = ((sign & 0x1) << (self.E + self.M)) | (
+            (exponent & self.EXPONENT_ALL_ONES_MASK) << self.M) | (mantissa & self.MANTISSA_ALL_ONES_MASK)
 
     def set_binary(self, binary):
         self.data = binary
@@ -192,7 +217,8 @@ class FloatingPoint:
         return FloatingPoint.add(self, other, FloatingPointRoundingMode.NEAREST_EVEN)
 
     @staticmethod
-    def add(a, b, rounding_mode: FloatingPointRoundingMode = FloatingPointRoundingMode.NEAREST_EVEN):
+    def add(a, b, 
+            rounding_mode: FloatingPointRoundingMode = FloatingPointRoundingMode.NEAREST_EVEN):
         assert a.M == b.M and a.E == b.E, "Floating point formats must match for addition."
         M = a.M
         E = a.E
@@ -201,11 +227,11 @@ class FloatingPoint:
         #  1. NaN + ANY = NaN
         if a.is_nan() or b.is_nan(): return FloatingPoint.NaN(M, E)
 
-        signA = a.get_sign()
-        signB = b.get_sign()
+        sign_a = a.get_sign()
+        sign_b = b.get_sign()
 
         #  2.  Infinity + -Infinity = NaN
-        if a.is_infinity() and b.is_infinity() and (signA != signB):
+        if a.is_infinity() and b.is_infinity() and (sign_a != sign_b):
             return FloatingPoint.NaN(M, E)
         if a.is_infinity():
             return FloatingPoint(M, E, a.get_binary())
@@ -214,7 +240,8 @@ class FloatingPoint:
         
         #  3. 0 + 0, check the sign
         if a.is_zero() and b.is_zero():
-            sign = signA if signA == signB else int(rounding_mode == FloatingPointRoundingMode.TOWARD_NEGATIVE)
+            sign = sign_a if sign_a == sign_b else int(
+                rounding_mode == FloatingPointRoundingMode.TOWARD_NEGATIVE)
             return FloatingPoint.ZERO(M, E, sign)
         
         #  4. 0 + ANY = ANY
@@ -246,15 +273,15 @@ class FloatingPoint:
             mantissa_y = mantissa_a
             exp_x = exp_b
             exp_y = exp_a
-            sign_x = signB
-            sign_y = signA
+            sign_x = sign_b
+            sign_y = sign_a
         else:
             mantissa_x = mantissa_a
             mantissa_y = mantissa_b
             exp_x = exp_a
             exp_y = exp_b
-            sign_x = signA
-            sign_y = signB
+            sign_x = sign_a
+            sign_y = sign_b
 
         # Reserve three low bits for G/R/S and align the mantissas.
         hidden_bit = M + 3
@@ -313,8 +340,10 @@ class FloatingPoint:
         if res_exponent > max_finite_exp:
             if (
                 rounding_mode == FloatingPointRoundingMode.NEAREST_EVEN
-                or (rounding_mode == FloatingPointRoundingMode.TOWARD_POSITIVE and res_sign == 0)
-                or (rounding_mode == FloatingPointRoundingMode.TOWARD_NEGATIVE and res_sign == 1)
+                or (rounding_mode == FloatingPointRoundingMode.TOWARD_POSITIVE 
+                    and res_sign == 0)
+                or (rounding_mode == FloatingPointRoundingMode.TOWARD_NEGATIVE 
+                    and res_sign == 1)
             ):
                 res_exponent = a.EXPONENT_ALL_ONES_MASK
                 sum_value = 0
@@ -329,7 +358,8 @@ class FloatingPoint:
         return fp_result
 
     @staticmethod
-    def mul(a, b, rounding_mode: FloatingPointRoundingMode = FloatingPointRoundingMode.NEAREST_EVEN):
+    def mul(a, b, 
+            rounding_mode: FloatingPointRoundingMode = FloatingPointRoundingMode.NEAREST_EVEN):
         assert a.M == b.M and a.E == b.E, "Floating point formats must match for multiplication."
         M = a.M
         E = a.E
@@ -415,57 +445,134 @@ class FloatingPoint:
         fp_result.set_value(res_sign, res_exponent, result_mantissa)
         return fp_result
 
-def simple_test_fp32(f_a, f_b):
-    f_c = f_a * f_b
+    @staticmethod
+    def fma(a, b, c, 
+            rounding_mode: FloatingPointRoundingMode = FloatingPointRoundingMode.NEAREST_EVEN):
+        assert a.M == b.M == c.M and a.E == b.E == c.E, "Floating point formats must match for FMA."
+        result = FloatingPoint.fma_bits(
+            a.M, a.E, a.get_binary(), b.get_binary(), c.get_binary(), rounding_mode
+        )
+        return FloatingPoint(a.M, a.E, result)
 
-    b_a = struct.pack("!f", f_a)
-    b_b = struct.pack("!f", f_b)
-    b_c = struct.pack("!f", f_c)
+    @staticmethod
+    def fma_bits(M, E, a, b, c,
+                 rounding_mode: FloatingPointRoundingMode = FloatingPointRoundingMode.NEAREST_EVEN):
+        """Compute a * b + c with one rounding, also for packed formats wider than 64 bits."""
+        sign_shift = E + M
+        sign_bit = 1 << sign_shift
+        hidden = 1 << M
+        exp_max = (1 << E) - 1
+        infinity = exp_max << M
+        toward_negative = rounding_mode == FloatingPointRoundingMode.TOWARD_NEGATIVE
+        a_mag, b_mag, c_mag = (operand & (sign_bit - 1) for operand in (a, b, c))
+        prod_sign = ((a ^ b) >> sign_shift) & 1
+        c_sign = (c >> sign_shift) & 1
+        prod_zero = a_mag == 0 or b_mag == 0
 
-    fp_a = FloatingPoint(23, 8)
-    fp_b = FloatingPoint(23, 8)
+        # Match MultiplyAdd's canonical NaN, infinities, and signed zeros.
+        if max(a_mag, b_mag, c_mag) > infinity:
+            return infinity | 1
+        if a_mag == infinity or b_mag == infinity:
+            if prod_zero or (c_mag == infinity and prod_sign != c_sign):
+                return infinity | 1
+            return (prod_sign << sign_shift) | infinity
+        if c_mag == infinity or (prod_zero and c_mag != 0):
+            return (c_sign << sign_shift) | c_mag
+        if prod_zero:
+            zero_sign = prod_sign if prod_sign == c_sign else int(toward_negative)
+            return zero_sign << sign_shift
 
-    fp_a.set_binary(struct.unpack('!I', b_a)[0])
-    fp_b.set_binary(struct.unpack('!I', b_b)[0])
+        def decode(magnitude):
+            exponent, fraction = divmod(magnitude, hidden)
+            if exponent:
+                return exponent, hidden | fraction
+            shift = M + 1 - fraction.bit_length()
+            return 1 - shift, fraction << shift
 
-    fp_c = FloatingPoint.mul(fp_a, fp_b, FloatingPointRoundingMode.NEAREST_EVEN)
+        # Place the full product and C at the same hidden-bit index.
+        a_exp, a_mantissa = decode(a_mag)
+        b_exp, b_mantissa = decode(b_mag)
+        product = a_mantissa * b_mantissa
+        hidden_index = 2 * M + 2
+        prod_carry = product >> (hidden_index - 1)
+        prod_exp = a_exp + b_exp - exp_max // 2 + prod_carry
+        large = (prod_exp, product << (2 - prod_carry), prod_sign)
+        small = (prod_exp, 0, c_sign)
+        if c_mag:
+            c_exp, c_mantissa = decode(c_mag)
+            small = (c_exp, c_mantissa << (M + 2), c_sign)
+        if large[:2] < small[:2]:
+            large, small = small, large
 
-    b_fp_c = struct.pack('!I', fp_c.get_binary())
-    f_fp_c = struct.unpack('!f', b_fp_c)[0]
+        base_exp, large_mantissa, sign = large
+        small_exp, small_mantissa, small_sign = small
+        aligned = FloatingPointGRS.rshift_jam(small_mantissa, base_exp - small_exp)
+        total = large_mantissa + aligned if sign == small_sign else large_mantissa - aligned
+        if total == 0:
+            return sign_bit if toward_negative else 0
 
-    print(f"{f_a} + {f_b}")
-    print(f"Expected {struct.unpack('!f', b_c)[0]} ({struct.unpack('!I', b_c)[0]:08X})")
-    print(f"Actual   {f_fp_c} ({fp_c.get_binary():08X})")
+        # Use exponent 1 for subnormal scaling and round the fused sum once.
+        result_exp = max(1, base_exp + total.bit_length() - 1 - hidden_index)
+        shift_to_grs = result_exp - base_exp + hidden_index - M - 3
+        if shift_to_grs > 0:
+            total = FloatingPointGRS.rshift_jam(total, shift_to_grs)
+        elif shift_to_grs < 0:
+            total <<= -shift_to_grs
 
-def raw_test_fp32(b_a, b_b, rm, expected_binary):
+        grs = FloatingPointGRS()
+        mantissa = grs.set_grs_from_ext_mantissa(total)
+        mantissa = grs.apply_grs_rounding(mantissa, sign, rounding_mode)
+        if mantissa >= 2 * hidden:
+            mantissa >>= 1
+            result_exp += 1
+        if mantissa < hidden:
+            result_exp = 0
+
+        result_sign = sign << sign_shift
+        if result_exp >= exp_max:
+            to_infinity = (
+                rounding_mode == FloatingPointRoundingMode.NEAREST_EVEN
+                or (rounding_mode == FloatingPointRoundingMode.TOWARD_POSITIVE and sign == 0)
+                or (toward_negative and sign == 1)
+            )
+            return result_sign | (infinity if to_infinity else infinity - 1)
+        return result_sign | (result_exp << M) | (mantissa & (hidden - 1))
+
+def simple_test_fp32(f_a, f_b, f_c, expected):
+    b_a, b_b, b_c, expected_binary = (
+        FloatingPoint.from_fp32(value).get_binary() for value in (f_a, f_b, f_c, expected)
+    )
+    raw_test_fp32(b_a, b_b, b_c, FloatingPointRoundingMode.NEAREST_EVEN, expected_binary)
+
+def raw_test_fp32(b_a, b_b, b_c, rm, expected_binary):
     fp_a = FloatingPoint(23, 8, b_a)
     fp_b = FloatingPoint(23, 8, b_b)
+    fp_c = FloatingPoint(23, 8, b_c)
     fp_expected = FloatingPoint(23, 8, expected_binary)
-    fp_c = FloatingPoint.mul(fp_a, fp_b, rounding_mode=rm)
+    fp_result = FloatingPoint.fma(fp_a, fp_b, fp_c, rounding_mode=rm)
 
-    print(f"{fp_a.to_float_str()} * {fp_b.to_float_str()}")
+    print(f"{fp_a.to_float_str()} * {fp_b.to_float_str()} + {fp_c.to_float_str()}")
     print(f"Expected {fp_expected.to_float_str()}")
-    print(f"Actual   {fp_c.to_float_str()}")
-    assert fp_c.get_binary() == expected_binary
+    print(f"Actual   {fp_result.to_float_str()}")
+    assert fp_result.get_binary() == expected_binary
 
 
 if __name__ == '__main__':
-    # Simple test
-    f_a = 1.0
-    f_b = -1.5
+    simple_test_fp32(1.0, -1.5, 0.5, -1.0)
 
-    simple_test_fp32(f_a, f_b)
-
-    # Raw test
-    a_vec = [0x00000000, 0x80000000, 0x3F800000, 0x7F7FFFFF, 0xFF7FFFFF]
-    b_vec = [0x80000000, 0x00000000, 0xBF800000, 0x7F7FFFFF, 0xFF7FFFFF]
-    rm_vec = [FloatingPointRoundingMode.NEAREST_EVEN,
-              FloatingPointRoundingMode.TOWARD_NEGATIVE,
-              FloatingPointRoundingMode.NEAREST_EVEN,
-              FloatingPointRoundingMode.TOWARD_ZERO,
-              FloatingPointRoundingMode.TOWARD_POSITIVE]
-
-    exp_vec = [0x80000000, 0x80000000, 0xBF800000, 0x7F7FFFFF, 0x7F800000]
-    for a, b, rm, expected in zip(a_vec, b_vec, rm_vec, exp_vec):
-        print("\n@", rm)
-        raw_test_fp32(a, b, rm, expected)
+    rounding = FloatingPointRoundingMode
+    cases = [
+        # (1 + 2^-23) * (1 - 2^-23) - 1 = -2^-46 with fused rounding.
+        (0x3F800001, 0x3F7FFFFE, 0xBF800000, rounding.NEAREST_EVEN, 0xA8800000),
+        # The rounding mode selects the sign of (-0) + (+0).
+        (0x00000000, 0xBF800000, 0x00000000, rounding.NEAREST_EVEN, 0x00000000),
+        (0x00000000, 0xBF800000, 0x00000000, rounding.TOWARD_NEGATIVE, 0x80000000),
+        # An infinity multiplied by zero produces the canonical NaN.
+        (0x7F800000, 0x00000000, 0x3F800000, rounding.NEAREST_EVEN, 0x7F800001),
+        # Positive overflow rounds to the largest finite value or infinity.
+        (0x7F7FFFFF, 0x40000000, 0x3F800000, rounding.TOWARD_ZERO, 0x7F7FFFFF),
+        (0x7F7FFFFF, 0x40000000, 0x3F800000, rounding.TOWARD_POSITIVE, 0x7F800000),
+    ]
+    for a, b, c, mode, expected in cases:
+        print("\n@", mode)
+        raw_test_fp32(a, b, c, mode, expected)

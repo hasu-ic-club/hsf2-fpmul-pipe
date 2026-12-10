@@ -1,7 +1,7 @@
 #--  Synopsys, Inc.
 #--  Version Q-2020.03
 #--  Project file /home/onodera/Projects/ip/Arithmetic/hsf2-fpmul-pipe/fpga/hsf2_fpmul_pipe.prj
-#--  Written on Thu Dec  4 20:50:57 2025
+#--  Written on Thu Dec 10 23:59:51 2026
 
 
 #project folders
@@ -12,14 +12,15 @@ add_folder {rtl/postproc}
 add_folder {rtl/common}  
 add_folder {infra}  
 add_folder {infra/src}  
+add_folder {infra/rtl}  
 add_folder {infra/rtl/datapath}  
 add_folder {infra/pkg}  
 add_folder {pkg}  
 
 #project files
-add_file -verilog -vlog_std sysv -folder {infra/pkg} "../fusesoc_libraries/hasunosora-hdl-infra.git/proj/pkg/hs_ifr_misc_typedefs_pkg.sv"
-add_file -verilog -vlog_std sysv -folder {infra/pkg} "../fusesoc_libraries/hasunosora-hdl-infra.git/proj/pkg/hs_math_basic_pkg.sv"
-add_file -verilog -vlog_std sysv -folder {infra/rtl/datapath} "../fusesoc_libraries/hasunosora-hdl-infra.git/proj/rtl/datapath/hs_dpath_skid_buffer.sv"
+add_file -verilog -vlog_std sysv -folder {infra/pkg} "../fusesoc_libraries/hasunosora-hdl-infra.git/proj/infra/typedefs_pkg/pkg/hs_ifr_misc_typedefs_pkg.sv"
+add_file -verilog -vlog_std sysv -folder {infra/pkg} "../fusesoc_libraries/hasunosora-hdl-infra.git/proj/math/basic_pkg/pkg/hs_math_basic_pkg.sv"
+add_file -verilog -vlog_std sysv -folder {infra/rtl/datapath} "../fusesoc_libraries/hasunosora-hdl-infra.git/proj/dpath/skid_buffer/rtl/hs_dpath_skid_buffer.sv"
 add_file -verilog -vlog_std sysv -folder {pkg} "../proj/pkg/hsf2_typedef_pkg.sv"
 add_file -verilog -vlog_std sysv -folder {rtl} "../proj/rtl/hsf2_fpmul_pipe.sv"
 add_file -verilog -vlog_std sysv -folder {rtl/renorm} "../proj/rtl/renorm/hsf2_renorm.sv"
@@ -45,7 +46,7 @@ impl -add rev_1 -type fpga
 set_option -vlog_std sysv
 set_option -num_startend_points 5
 set_option -project_relative_includes 1
-set_option -include_path {../proj/include/;../fusesoc_libraries/hasunosora-hdl-infra.git/proj/include/}
+set_option -include_path {../proj/include/;../fusesoc_libraries/hasunosora-hdl-infra.git/proj/infra/include/include/}
 
 #par_1 attributes
 set_option -job par_1 -add par
@@ -81,7 +82,7 @@ set_option -optimize_ngc 1
 # Xilinx Virtex2
 set_option -run_prop_extract 1
 set_option -maxfan 10000
-set_option -disable_io_insertion 0
+set_option -disable_io_insertion 1
 set_option -pipe 1
 set_option -update_models_cp 0
 set_option -retiming 0

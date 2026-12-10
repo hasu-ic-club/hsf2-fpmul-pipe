@@ -1,33 +1,24 @@
 //+FHDR--------------------------------------------------------------------
-// Copyright (C) 2025 Hasunosora IC Design Club
-// MIT License
-// Permission is hereby granted, free of charge, to any person obtaining a
-// copy of this design and associated documentation files (the “Design”),
-// to deal in the Design without restriction, including without limitation
-// the rights to use, copy, modify, merge, publish, distribute, sublicense,
-// and/or sell copies of the Design, and to permit persons to whom the
-// Design is furnished to do so, subject to the following conditions:
-// The above copyright notice and this permission notice shall be included
-// in all copies or substantial portions of the Design.
+// Copyright 2025-2026 Hasunosora IC Design Club
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 //
-// THE DESIGN IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND,
-// EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-// MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
-// IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
-// DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
-// TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
-// DESIGN OR THE USE OR OTHER DEALINGS IN THE DESIGN.
+// Licensed under the Solderpad Hardware License v 2.1 (the "License");
+// you may not use this file except in compliance with the License, or,
+// at your option, the Apache License version 2.0.
+// You may obtain a copy of the License at
+// https://solderpad.org/licenses/SHL-2.1/
 //-------------------------------------------------------------------------
-// FILE NAME: hsf2_cocotb_duv_top.sv
+// FILE NAME: hsf2_fpmul_pipe_tb_wrap.sv
 // AUTHOR:    Onodera Tsusaki
 // EMAIL:     apertureelectronic@outlook.com
 //-------------------------------------------------------------------------
-// RELEASE VERSION: 0.1
-// VERSION DESCRIPTION: First Edition
+// RELEASE VERSION: 0.2
+// VERSION DESCRIPTION: Add debug parameter outputs
 //-------------------------------------------------------------------------
 // RELEASES:
 // VERSION    AUTHOR        RELEASE DATE  DESCRIPTION
 // 0.1        O. Tsusaki    2026/11/23    Initial version
+// 0.2        O. Tsusaki    2026/12/11    Add debug parameter outputs
 //-------------------------------------------------------------------------
 // PURPOSE: Cocotb testbench DUV wrapper for HSF2
 //          This wrapper solved the problem that FP_ROUND_MODE can no be passed
@@ -50,8 +41,8 @@
 `default_nettype wire
 `endif
 
-module hsf2_cocotb_duv_top
-import hsf2_typedef_pkg::fp_round_mode_s;
+module hsf2_fpmul_pipe_tb_wrap
+import hsf2_typedef_pkg::fp_round_mode_e;
 #(
     parameter int EXPONENT_WIDTH = 8,
     parameter int MANTISSA_WIDTH = 23,
@@ -75,15 +66,21 @@ import hsf2_typedef_pkg::fp_round_mode_s;
     input  logic                  result_ready,
 
     // Exception output (sync with result)
-    output logic                  exception_out,    // Indicate the result has exception value (NaN/infinite)
-    output logic                  nan_out,          // Indicate the result is NaN
-    output logic                  inf_out           // Indicate the result is infinite
+    output logic                  exception_out,      // Indicate the result has exception value (NaN/infinite)
+    output logic                  nan_out,            // Indicate the result is NaN
+    output logic                  inf_out,            // Indicate the result is infinite
+
+    // Following signals are for debug/testbench inspection only
+    output logic [31:0]           tb_exponent_width,
+    output logic [31:0]           tb_mantissa_width,
+    output logic [31:0]           tb_fp_round_mode,
+    output logic [31:0]           tb_pipeline_latency
 );
 
 hsf2_fpmul_pipe #(
     .EXPONENT_WIDTH(EXPONENT_WIDTH                 ),
     .MANTISSA_WIDTH(MANTISSA_WIDTH                 ),
-    .FP_ROUND_MODE (fp_round_mode_s'(FP_ROUND_MODE))
+    .FP_ROUND_MODE (fp_round_mode_e'(FP_ROUND_MODE))
 ) duv
 (
     .clk          (clk          ),
@@ -100,4 +97,9 @@ hsf2_fpmul_pipe #(
     .inf_out      (inf_out      )
 );
 
-endmodule : hsf2_cocotb_duv_top
+assign tb_exponent_width    = 32'(EXPONENT_WIDTH);
+assign tb_mantissa_width    = 32'(MANTISSA_WIDTH);
+assign tb_fp_round_mode     = 32'(FP_ROUND_MODE);
+assign tb_pipeline_latency  = 32'(3);
+
+endmodule : hsf2_fpmul_pipe_tb_wrap
