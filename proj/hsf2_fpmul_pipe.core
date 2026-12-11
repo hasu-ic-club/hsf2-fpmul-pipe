@@ -27,18 +27,18 @@ filesets:
     - ">=hasunosora:dpath:skid_buffer:0.1a0"
     - ">=hasunosora:math:basic_pkg:0.1a1"
     files:
-    - rtl/alu/hsf2_alu.sv
-    - rtl/alu/hsf2_bvd.sv
+    - rtl/preproc/hsf2_bvd.sv
+    - rtl/preproc/hsf2_hblzc.sv
+    - rtl/preproc/hsf2_sp_result_gen.sv
+    - rtl/preproc/hsf2_preproc.sv
+    - rtl/common/hsf2_lshift.sv
     - rtl/alu/hsf2_cmul.sv
     - rtl/alu/hsf2_exp_extract.sv
     - rtl/alu/hsf2_exp_sum.sv
-    - rtl/alu/hsf2_hblzc.sv
-    - rtl/alu/hsf2_sp_result_gen.sv
-    - rtl/common/hsf2_grs_rshift.sv
-    - rtl/common/hsf2_lshift.sv
+    - rtl/alu/hsf2_alu.sv
+    - rtl/postproc/hsf2_jam_rshift.sv
     - rtl/postproc/hsf2_grs_round.sv
     - rtl/postproc/hsf2_postproc.sv
-    - rtl/renorm/hsf2_renorm.sv
     - rtl/hsf2_fpmul_pipe.sv
     file_type: systemVerilogSource
   cocotb_wrapper:
@@ -54,6 +54,7 @@ parameters:
   EXPONENT_WIDTH: { datatype: int, paramtype: vlogparam, default: 8 }
   MANTISSA_WIDTH: { datatype: int, paramtype: vlogparam, default: 23 }
   FP_ROUND_MODE: { datatype: int, paramtype: vlogparam, default: 0 }
+  EN_LAST_CTRL_PIPE: { datatype: int, paramtype: vlogparam, default: 0 }
 
 targets:
   default: &default
@@ -108,6 +109,7 @@ targets:
     - EXPONENT_WIDTH
     - MANTISSA_WIDTH
     - FP_ROUND_MODE
+    - EN_LAST_CTRL_PIPE
     toplevel: hsf2_fpmul_pipe
     tools:
       synplify:

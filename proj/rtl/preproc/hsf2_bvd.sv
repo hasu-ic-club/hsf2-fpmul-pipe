@@ -12,13 +12,15 @@
 // AUTHOR:    Onodera Tsusaki
 // EMAIL:     apertureelectronic@outlook.com
 //-------------------------------------------------------------------------
-// RELEASE VERSION: 0.2
-// VERSION DESCRIPTION: Fixed some lint problems
+// RELEASE VERSION: 0.3
+// VERSION DESCRIPTION: Add exponent zero output
 //-------------------------------------------------------------------------
 // RELEASES:
 // VERSION    AUTHOR        RELEASE DATE  DESCRIPTION
 // 0.1a0      O. Tsusaki    2025/12/2     Cloned from hsf1_bvd
 // 0.2        O. Tsusaki    2026/12/09    Fixed some lint problems
+// 0.3        O. Tsusaki    2026/12/11    Add exponent zero output for optimized
+//                                        design
 //-------------------------------------------------------------------------
 // PURPOSE: Floating-point boundary value detector
 //
@@ -51,7 +53,9 @@ module hsf2_bvd
     output logic                  is_nan,
     output logic                  is_inf,
     output logic                  is_denorm,
-    output logic                  is_zero
+    output logic                  is_zero,
+
+    output logic                  exp_zero
 );
 
 `HSF2_FP_TYPEDEF(EXPONENT_WIDTH, MANTISSA_WIDTH);
@@ -64,7 +68,7 @@ fp_s  op_in_fp;
 
 // Sub-field flags
 logic exp_all_ones;
-logic exp_zero;
+logic exp_zero_int;
 logic mantissa_not_zero;
 
 // Assign to FP format strucuture
@@ -72,17 +76,18 @@ assign op_in_fp          = fp_s'(op_in);
 
 // Sub-field all 0/1 detection
 assign exp_all_ones      = &op_in_fp.exp;
-assign exp_zero          = ~|op_in_fp.exp;
+assign exp_zero_int      = ~|op_in_fp.exp;
 assign mantissa_not_zero = |op_in_fp.mantissa;
 
 // Boundary value detection
-assign is_nan            = exp_all_ones && mantissa_not_zero;   // Exponent max and mantissa not zero
-assign is_inf            = exp_all_ones && ~mantissa_not_zero;  // Exponent max and mantissa zero
-assign is_denorm         = exp_zero && mantissa_not_zero;       // Exponent zero but mantissa not zero
-assign is_zero           = exp_zero && !mantissa_not_zero;      // Mantissa and exponent zero
+assign is_nan            = exp_all_ones && mantissa_not_zero;       // Exponent max and mantissa not zero
+assign is_inf            = exp_all_ones && ~mantissa_not_zero;      // Exponent max and mantissa zero
+assign is_denorm         = exp_zero_int && mantissa_not_zero;       // Exponent zero but mantissa not zero
+assign is_zero           = exp_zero_int && !mantissa_not_zero;      // Mantissa and exponent zero
+
+assign exp_zero          = exp_zero_int;
 
 // For linter: avoid unused bits
 assign _unused_ok        = &{1'b0, op_in_fp.sign};
-
 
 endmodule : hsf2_bvd

@@ -12,13 +12,17 @@
 // AUTHOR:    Onodera Tsusaki
 // EMAIL:     apertureelectronic@outlook.com
 //-------------------------------------------------------------------------
-// RELEASE VERSION: 0.2
-// VERSION DESCRIPTION: Fix some linting problems
+// RELEASE VERSION: 0.3
+// VERSION DESCRIPTION: New LZC sturct
 //-------------------------------------------------------------------------
 // RELEASES:
 // VERSION    AUTHOR        RELEASE DATE  DESCRIPTION
 // 0.1a0      O. Tsusaki    2025/12/2     First Edition
 // 0.2        O. Tsusaki    2026/12/11    Fix some linting problems
+// 0.3        O. Tsusaki    2026/12/11    Use new LZC struct.
+//                                        - Use right-padding for input data,
+//                                          then we can use bit-concat to replace
+//                                          the adder / substractor
 //-------------------------------------------------------------------------
 // PURPOSE: Hierarchical block leading zero counter for
 //          de-normalized operands of floating point multiplier
@@ -28,7 +32,8 @@
 // PARAMETER NAME      RANGE       DESCRIPTION                 DEFAULT VALUE
 // DATA_WIDTH          1-128       Width to calculate the      23
 //                                 leading zeros
-// LZC_BLOCK_WIDTH     2-128       Bit width of each block     8
+// LZC_BLK_WIDTH_EXP2  1-8         Bit width in 2^N of         3
+//                                 each block
 //-FHDR--------------------------------------------------------------------
 
 `include "hs_ifr_global.svh"
@@ -42,8 +47,8 @@
 // Hierarchical block leading zero counter for de-normalized operands of floating point multiplier
 module hsf2_hblzc
 #(
-    parameter  int DATA_WIDTH      = 23,
-    parameter  int LZC_BLOCK_WIDTH = 8,
+    parameter  int DATA_WIDTH         = 23,
+    parameter  int LZC_BLK_WIDTH_EXP2 = 3,
     `LP_MODULE int LZC_WIDTH  = $clog2(DATA_WIDTH + 1)
 )
 (
@@ -53,16 +58,17 @@ module hsf2_hblzc
 
 genvar         idx;
 
+localparam int LZC_BLOCK_WIDTH            = 2 ** LZC_BLK_WIDTH_EXP2;
 localparam int NUM_BLOCKS                 = (DATA_WIDTH + LZC_BLOCK_WIDTH - 1) / LZC_BLOCK_WIDTH;
 localparam int EXT_DWIDTH                 = NUM_BLOCKS * LZC_BLOCK_WIDTH;
 localparam int PAD_BITS                   = EXT_DWIDTH - DATA_WIDTH;
-localparam int BLK_LZC_WIDTH              = $clog2(LZC_BLOCK_WIDTH + 1);                         // Bit width to present LZC of each block
-localparam int EXT_LZC_WIDTH              = $clog2(EXT_DWIDTH + 1);
+localparam int BLK_LZC_WIDTH              = $clog2(LZC_BLOCK_WIDTH);
+localparam int BLK_IDX_WIDTH              = (NUM_BLOCKS > 1) ? $clog2(NUM_BLOCKS) : 1;
 
 typedef logic [EXT_DWIDTH - 1:0]      ext_data_t;
 typedef logic [LZC_BLOCK_WIDTH - 1:0] blk_t;
 typedef logic [BLK_LZC_WIDTH - 1:0]   blk_lzc_t;
-typedef logic [EXT_LZC_WIDTH - 1:0]   ext_lzc_t;
+typedef logic [BLK_IDX_WIDTH - 1:0]   blk_idx_t;
 
 // Padded data with leading zeros
 ext_data_t     ext_data;
@@ -71,14 +77,16 @@ ext_data_t     ext_data;
 logic          blk_non_zero  [NUM_BLOCKS];
 blk_lzc_t      blk_lzc       [NUM_BLOCKS];
 
-// LZC reuslt
-ext_lzc_t      ext_lzc;
-
 // Assign and padding the input data
-assign ext_data = ext_data_t'(din);
+`GENERATE_START
+if (PAD_BITS > 0) begin : g_pad_lsb
+    assign ext_data = {din, {PAD_BITS{1'b0}}};
+end : g_pad_lsb
+else begin : g_no_pad
+    assign ext_data = din;
+end : g_no_pad
 
 // LZC blocks
-`GENERATE_START
 for (idx = 0; idx < NUM_BLOCKS; idx++) begin : gen_lzc_blk
     blk_t blk_bits;
 
@@ -91,7 +99,7 @@ for (idx = 0; idx < NUM_BLOCKS; idx++) begin : gen_lzc_blk
     // Leading zero count
     // This will generate as a LUT
     always_comb begin : lzc_in_blk
-        blk_lzc[idx] = BLK_LZC_WIDTH'($bits(blk_t));
+        blk_lzc[idx] = '0;
 
         for (int bidx = 0; bidx < $bits(blk_t); bidx++) begin
             if (blk_bits[LZC_BLOCK_WIDTH - 1 - bidx]) begin
@@ -101,20 +109,23 @@ for (idx = 0; idx < NUM_BLOCKS; idx++) begin : gen_lzc_blk
         end
     end : lzc_in_blk
 end : gen_lzc_blk
-`GENERATE_END
 
-// Block priority encoding
-always_comb begin : blk_prio_enc
-    ext_lzc = ext_lzc_t'(EXT_DWIDTH);
+if (NUM_BLOCKS == 1) begin : g_single_block
+    assign lzc      = blk_non_zero[0] ? LZC_WIDTH'(blk_lzc[0]) : LZC_WIDTH'(DATA_WIDTH);
+end : g_single_block
+else begin : g_multi_block
+    // Block priority encoding
+    always_comb begin : blk_prio_enc
+        lzc = LZC_WIDTH'(DATA_WIDTH);
 
-    for (int blk = 0; blk < NUM_BLOCKS; blk++) begin
-        if (blk_non_zero[blk]) begin
-            ext_lzc = ext_lzc_t'(blk * $bits(blk_t)) + ext_lzc_t'(blk_lzc[blk]);
-            break;
+        for (int blk = 0; blk < NUM_BLOCKS; blk++) begin
+            if (blk_non_zero[blk]) begin
+                lzc = LZC_WIDTH'({blk_idx_t'(blk), blk_lzc[blk]});
+                break;
+            end
         end
-    end
-end : blk_prio_enc
-
-assign lzc = LZC_WIDTH'(ext_lzc - PAD_BITS);
+    end : blk_prio_enc
+end : g_multi_block
+`GENERATE_END
 
 endmodule : hsf2_hblzc

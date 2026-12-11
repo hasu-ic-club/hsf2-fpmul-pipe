@@ -53,13 +53,12 @@ package hsf2_typedef_pkg;
 
     typedef struct packed
     {
+        logic result_nan;
         logic result_sign;
         logic result_inf;
         logic result_zero;
-        logic result_nan;
-        logic prod_cout;
-        grs_s grs;
-    } alu_flags_s;
+        logic tiny_zero;
+    } preproc_flags_s;
 
     typedef struct packed
     {
@@ -67,8 +66,7 @@ package hsf2_typedef_pkg;
         logic result_inf;
         logic result_nan;
         logic finite_ovfl;
-        grs_s grs;
-    } renorm_flags_s;
+    } alu_flags_s;
 
     typedef struct packed
     {

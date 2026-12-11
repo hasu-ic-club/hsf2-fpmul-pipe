@@ -12,12 +12,14 @@
 // AUTHOR:    Onodera Tsusaki
 // EMAIL:     apertureelectronic@outlook.com
 //-------------------------------------------------------------------------
-// RELEASE VERSION: 0.1a0
-// VERSION DESCRIPTION: First Edition
+// RELEASE VERSION: 0.2
+// VERSION DESCRIPTION: Add exponent zero output
 //-------------------------------------------------------------------------
 // RELEASES:
 // VERSION    AUTHOR        RELEASE DATE  DESCRIPTION
 // 0.1a0      O. Tsusaki    2025/12/2     First Edition
+// 0.2        O. Tsusaki    2026/12/11    Add exponent zero output for optimized
+//                                        design
 //-------------------------------------------------------------------------
 // PURPOSE: Special result generator for floating point multiplier
 //
@@ -56,6 +58,8 @@ module hsf2_sp_result_gen
     // Sideband output
     output logic                  op_a_denorm,
     output logic                  op_b_denorm,
+    output logic                  op_a_exp_zero,
+    output logic                  op_b_exp_zero,
     output logic                  result_sign
 );
 
@@ -83,11 +87,12 @@ hsf2_bvd
 )
 bvd_op_a_inst
 (
-    .op_in    (op_a_in    ),
-    .is_nan   (op_a_nan   ),
-    .is_inf   (op_a_inf   ),
-    .is_denorm(op_a_denorm),
-    .is_zero  (op_a_zero  )
+    .op_in    (op_a_in      ),
+    .is_nan   (op_a_nan     ),
+    .is_inf   (op_a_inf     ),
+    .is_denorm(op_a_denorm  ),
+    .is_zero  (op_a_zero    ),
+    .exp_zero (op_a_exp_zero)
 );
 
 
@@ -98,19 +103,20 @@ hsf2_bvd
 )
 bvd_op_b_inst
 (
-    .op_in    (op_b_in    ),
-    .is_nan   (op_b_nan   ),
-    .is_inf   (op_b_inf   ),
-    .is_denorm(op_b_denorm),
-    .is_zero  (op_b_zero  )
+    .op_in    (op_b_in      ),
+    .is_nan   (op_b_nan     ),
+    .is_inf   (op_b_inf     ),
+    .is_denorm(op_b_denorm  ),
+    .is_zero  (op_b_zero    ),
+    .exp_zero (op_b_exp_zero)
 );
 
 // Special result determination
-assign result_nan = (op_a_nan || op_b_nan) ||
-                    (op_a_inf && op_b_zero) ||
-                    (op_b_inf && op_a_zero);
+assign result_nan  = (op_a_nan || op_b_nan) ||
+    (op_a_inf && op_b_zero) ||
+    (op_b_inf && op_a_zero);
 assign result_zero = op_a_zero || op_b_zero;
-assign result_inf = op_a_inf || op_b_inf;
+assign result_inf  = op_a_inf || op_b_inf;
 assign result_sign = op_a_sign ^ op_b_sign;
 
 endmodule : hsf2_sp_result_gen

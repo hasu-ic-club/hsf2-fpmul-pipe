@@ -50,8 +50,11 @@ import hsf2_typedef_pkg::*;
     input  logic [MANTISSA_WIDTH + 1 - 1:0] ext_mant_in,
     input  grs_s                            grs_in,
     output logic [MANTISSA_WIDTH + 1 - 1:0] rnd_mant_out,
-    output logic                            rnd_cout
+    output logic                            rnd_cout,
+    output logic                            rnd_up_out
 );
+
+logic rnd_up;
 
 `GENERATE_START
 if (FP_ROUND_MODE == FP_ROUND_MODE_TIES_TO_EVEN) begin : g_round_tte
@@ -63,21 +66,27 @@ if (FP_ROUND_MODE == FP_ROUND_MODE_TIES_TO_EVEN) begin : g_round_tte
 
     assign lsb_mant                 = ext_mant_in[0];
 
-    assign {rnd_cout, rnd_mant_out} = ext_mant_in + ((grs_in.guard && (grs_in.round || grs_in.sticky || lsb_mant)) ? 'd1 : 'd0);
+    assign rnd_up                   = (grs_in.guard && (grs_in.round || grs_in.sticky || lsb_mant));
+    assign {rnd_cout, rnd_mant_out} = ext_mant_in + (rnd_up ? 'd1 : 'd0);
 end : g_round_tte
 else if (FP_ROUND_MODE == FP_ROUND_MODE_TOWARD_ZERO) begin : g_round_tz
     // For linter: avoid unused bits
     logic _unused_ok;
     assign _unused_ok               = &{1'b0, sign_in, grs_in};
 
+    assign rnd_up                   = '0;
     assign {rnd_cout, rnd_mant_out} = ext_mant_in + 'd0;
 end : g_round_tz
 else if (FP_ROUND_MODE == FP_ROUND_MODE_TOWARD_POSITIVE) begin : g_round_tp
-    assign {rnd_cout, rnd_mant_out} = ext_mant_in + ((!sign_in && (grs_in.guard || grs_in.round || grs_in.sticky)) ? 'd1 : 'd0);
+    assign rnd_up                   = !sign_in && (grs_in.guard || grs_in.round || grs_in.sticky);
+    assign {rnd_cout, rnd_mant_out} = ext_mant_in + (rnd_up ? 'd1 : 'd0);
 end : g_round_tp
 else begin : g_round_tn
-    assign {rnd_cout, rnd_mant_out} = ext_mant_in + ((sign_in && (grs_in.guard || grs_in.round || grs_in.sticky)) ? 'd1 : 'd0);
+    assign rnd_up                   = sign_in && (grs_in.guard || grs_in.round || grs_in.sticky);
+    assign {rnd_cout, rnd_mant_out} = ext_mant_in + (rnd_up ? 'd1 : 'd0);
 end : g_round_tn
 `GENERATE_END
+
+assign rnd_up_out = rnd_up;
 
 endmodule : hsf2_grs_round

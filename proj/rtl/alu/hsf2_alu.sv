@@ -12,8 +12,8 @@
 // AUTHOR:    Onodera Tsusaki
 // EMAIL:     apertureelectronic@outlook.com
 //-------------------------------------------------------------------------
-// RELEASE VERSION: 0.3
-// VERSION DESCRIPTION: Fix some linting problems
+// RELEASE VERSION: 1.0
+// VERSION DESCRIPTION: Renew the ALU for stage II
 //-------------------------------------------------------------------------
 // RELEASES:
 // VERSION    AUTHOR        RELEASE DATE  DESCRIPTION
@@ -23,14 +23,21 @@
 //                                        Use padded full product to provide
 //                                        GRS bits when mantissa width is small
 // 0.3        O. Tsusaki    2026/12/11    Fix some linting problems
+// 1.0        O. Tsusaki    2026/12/12    Renew the ALU for stage II.
+//                                        The ALU was moved to second stage,
+//                                        to handle the product of ext-mantissas
+//                                        passed from stage I.
+//                                        We also moved renormalization logic to this
+//                                        stage, which is handled by original stage II
+//                                        (renorm).
 //-------------------------------------------------------------------------
 // PURPOSE: Arithmetic logic unit (stage) for pipelined floating point multiplier
 //
 //-------------------------------------------------------------------------
 // PARAMETERS:
-// PARAMETER NAME      RANGE       DESCRIPTION                 DEFAULT VALUE
-// EXPONENT_WIDTH      1-32        Bit width of exponent       8
-// MANTISSA_WIDTH      1-128       Bit width of mantissa       23
+// PARAMETER NAME      RANGE       DESCRIPTION                    DEFAULT VALUE
+// EXPONENT_WIDTH      1-32        Bit width of exponent          8
+// MANTISSA_WIDTH      1-128       Bit width of mantissa          23
 //-FHDR--------------------------------------------------------------------
 
 `include "hs_ifr_global.svh"
@@ -46,158 +53,66 @@
 module hsf2_alu
 import hsf2_typedef_pkg::*;
 #(
-    parameter int EXPONENT_WIDTH = 8,
-    parameter int MANTISSA_WIDTH = 23,
-    `LP_MODULE int OP_WIDTH       = 1 + EXPONENT_WIDTH + MANTISSA_WIDTH,
-    `LP_MODULE int LZC_WIDTH      = $clog2(MANTISSA_WIDTH + 1 + 1),
-    `LP_MODULE int REXP_WIDTH     = hs_math_basic_pkg::max(EXPONENT_WIDTH, LZC_WIDTH) + 1,
-    `LP_MODULE int REXP_SUM_WIDTH = REXP_WIDTH + 2
+    parameter int EXPONENT_WIDTH   = 8,
+    parameter int MANTISSA_WIDTH   = 23,
+    `LP_MODULE int EXT_MANT_WIDTH = MANTISSA_WIDTH + 1,
+    `LP_MODULE `HSF2_EXP_BIAS_U_DEF(EXPONENT_WIDTH),
+    `LP_MODULE `HSF2_SUBNORM_MUL_UNFL_DETE(EXPONENT_WIDTH, MANTISSA_WIDTH),
+    `LP_MODULE int EXT_LZC_WIDTH  = $clog2(EXT_MANT_WIDTH + 1),
+    `LP_MODULE int REXP_WIDTH     = hs_math_basic_pkg::max(EXPONENT_WIDTH, EXT_LZC_WIDTH) + 1,
+    `LP_MODULE int REXP_SUM_WIDTH = SUBNORM_MUL_UNFL ? (REXP_WIDTH + 1) : (REXP_WIDTH + 2),
+    `LP_MODULE int SFT_DATA_WIDTH = MANTISSA_WIDTH + 5, // {cout, ext_mant, G, R, S}
+    `LP_MODULE int SFT_AMT_WIDTH  = $clog2(SFT_DATA_WIDTH + 1)
 )
 (
-    // Input operands
-    input  logic       [OP_WIDTH - 1:0]           op_a_in,
-    input  logic       [OP_WIDTH - 1:0]           op_b_in,
+    // Input
+    input  logic [EXT_MANT_WIDTH - 1:0]     ext_mant_a_in,
+    input  logic [EXT_MANT_WIDTH - 1:0]     ext_mant_b_in,
+    input  logic [REXP_SUM_WIDTH - 1:0]     prod_exp_in,
+
+    input  preproc_flags_s                  flags_in,
 
     // Output
-    output logic       [MANTISSA_WIDTH + 1 - 1:0] prod_mant_out,
-    output logic       [REXP_SUM_WIDTH - 1:0]     prod_exp_out,
+    output logic [SFT_DATA_WIDTH - 1:0]     sft_data_out,
+    output logic [SFT_AMT_WIDTH - 1:0]      rsft_amount_out,
+    output logic [EXPONENT_WIDTH - 1:0]     exp_renorm_out,
 
-    output alu_flags_s                            flags_out
+    output alu_flags_s                      flags_out
 );
 
-`HSF2_MANTISSA_TYPEDEF(MANTISSA_WIDTH);
 `HSF2_EXPONENT_TYPEDEF(EXPONENT_WIDTH);
-`HSF2_FP_TYPEDEF(EXPONENT_WIDTH, MANTISSA_WIDTH);
 
 `HSF2_EXT_MANT_TYPEDEF(MANTISSA_WIDTH);
 `HSF2_PROD_MANT_TYPEDEF(MANTISSA_WIDTH);
 
-localparam int                              PROD_COUT_BIT     = $bits(fp_prod_mant_t) - 1;
-localparam int                              PROD_EXT_MANT_MSB = PROD_COUT_BIT - 1;
-localparam int                              PROD_GUARD_BIT    = PROD_EXT_MANT_MSB - $bits(fp_ext_mant_t);
-localparam int                              PROD_ROUND_BIT    = PROD_GUARD_BIT - 1;
-localparam int                              PROD_STICKY_MSB   = PROD_ROUND_BIT - 1;
+localparam int      PROD_COUT_BIT     = $bits(fp_prod_mant_t) - 1;
+localparam int      PROD_EXT_MANT_MSB = PROD_COUT_BIT - 1;
+localparam int      PROD_GUARD_BIT    = MANTISSA_WIDTH - 1;
 
-typedef logic [LZC_WIDTH - 1:0] lzc_t;
-typedef logic signed [REXP_WIDTH - 1:0] rexp_t;
-typedef logic signed [REXP_SUM_WIDTH - 1:0] prod_rexp_t;
-typedef logic [$bits(fp_prod_mant_t) - 1 + 2:0] fp_prod_mant_pad_t;
+typedef logic signed [REXP_SUM_WIDTH - 1:0] rexp_t;
+typedef logic [SFT_AMT_WIDTH - 1:0] sft_amt_t;
 
-// For linter: avoid unused bits
-logic                                       _unused_ok;
-
-// FP format structure
-fp_s                                        op_a_fp;
-fp_s                                        op_b_fp;
-
-// Special result flags (pre-determined by input operands)
-logic                                       sr_pre_inf;
-logic                                       sr_pre_zero;
-
-// Extended mantissa
-fp_ext_mant_t                               ext_mant_a;
-fp_ext_mant_t                               ext_mant_b;
-
-// Denormalized number flag
-logic                                       op_a_denorm;
-logic                                       op_b_denorm;
-
-// LZC of mantissa of de-normalized numbers
-lzc_t                                       lzc_mant_a;
-lzc_t                                       lzc_mant_b;
-
-// Force normalized (extended exponent) mantissa
-fp_ext_mant_t                               frcn_mant_a;
-fp_ext_mant_t                               frcn_mant_b;
+localparam fp_exp_t MAX_EXPONENT      = {EXPONENT_WIDTH{1'b1}};        // Exponent all 1 (overflowed)
+localparam fp_exp_t EDGE_EXPONENT     = MAX_EXPONENT - fp_exp_t'(1);   // This is the real valid maximum exponent
+localparam rexp_t   EDGE_REXP         = rexp_t'({1'b0, EDGE_EXPONENT});
 
 // Product result (full product)
-fp_prod_mant_t                              prod_mant;
-fp_prod_mant_pad_t                          prod_mant_padded;
+fp_prod_mant_t      prod_mant;
 
-// Real exponent
-rexp_t                                      rexp_a;
-rexp_t                                      rexp_b;
+// Fields in full product
+fp_ext_mant_t       prod_ext_mant;
+logic               prod_cout;
+grs_s               prod_grs;
 
-// Real exponent summary
-prod_rexp_t                                 prod_exp;
-
-// Assign input operators to FP format
-assign op_a_fp                        = fp_s'(op_a_in);
-assign op_b_fp                        = fp_s'(op_b_in);
-
-// Special result generator for NaN/infinity/zero values
-// Sideband for denorm numbers and result sign
-hsf2_sp_result_gen #(
-    .EXPONENT_WIDTH(EXPONENT_WIDTH),
-    .MANTISSA_WIDTH(MANTISSA_WIDTH)
-)
-sp_result_gen_inst
-(
-    .op_a_in    (op_a_in              ),
-    .op_b_in    (op_b_in              ),
-    .result_nan (flags_out.result_nan ),
-    .result_inf (sr_pre_inf           ),
-    .result_zero(sr_pre_zero          ),
-    .op_a_denorm(op_a_denorm          ),
-    .op_b_denorm(op_b_denorm          ),
-    .result_sign(flags_out.result_sign)
-);
-
-// Extend mantissa with hidden bit (for normalized numbers)
-// or hidden bit = 0 (for de-normalized numbers)
-assign ext_mant_a                     = {!op_a_denorm, op_a_fp.mantissa};
-assign ext_mant_b                     = {!op_b_denorm, op_b_fp.mantissa};
-
-// Leading zero counter for de-normalized numbers
-hsf2_hblzc
-#(
-    .DATA_WIDTH     ($bits(fp_ext_mant_t)),
-    .LZC_BLOCK_WIDTH(4                   )
-)
-lzc_mant_a_inst
-(
-    .din(ext_mant_a),
-    .lzc(lzc_mant_a)
-);
-
-hsf2_hblzc
-#(
-    .DATA_WIDTH     ($bits(fp_ext_mant_t)),
-    .LZC_BLOCK_WIDTH(4                   )
-)
-lzc_mant_b_inst
-(
-    .din(ext_mant_b),
-    .lzc(lzc_mant_b)
-);
-
-// Force normalized mantissa
-// For numbers already normalized, we pass the extend mantissa
-// For denormalized numbers, we pass left shifted mantissa which
-//     set the MSB of mantissa to 1
-hsf2_lshift
-#(
-    .DATA_WIDTH      ($bits(fp_ext_mant_t)),
-    .SFT_AMOUNT_WIDTH($bits(lzc_t)        )
-)
-denorm_mant_a_lsft_inst
-(
-    .data_in (ext_mant_a ),
-    .sft_in  (lzc_mant_a ),
-    .data_out(frcn_mant_a)
-);
-
-hsf2_lshift
-#(
-    .DATA_WIDTH      ($bits(fp_ext_mant_t)),
-    .SFT_AMOUNT_WIDTH($bits(lzc_t)        )
-)
-denorm_mant_b_lsft_inst
-(
-    .data_in (ext_mant_b ),
-    .sft_in  (lzc_mant_b ),
-    .data_out(frcn_mant_b)
-);
+// Exponents realign
+rexp_t              prod_exp;
+logic               prod_exp_le0;
+rexp_t              rsft_raw;
+sft_amt_t           rsft_denorm;
+fp_exp_t            exp_p0;                                            // Exponent corresponding to PCOUT = 0
+fp_exp_t            exp_p1;                                            // Exponent corresponding to PCOUT = 1
+logic               ovfl_p0;
+logic               ovfl_p1;
 
 // Core multiplier for mantissas
 hsf2_cmul #(
@@ -205,81 +120,85 @@ hsf2_cmul #(
 )
 cmul_inst
 (
-    .op_a_in   (frcn_mant_a),
-    .op_b_in   (frcn_mant_b),
-    .result_out(prod_mant  )
+    .op_a_in   (ext_mant_a_in),
+    .op_b_in   (ext_mant_b_in),
+    .result_out(prod_mant    )
 );
 
-// Add and fix in 0.2, use padded full product to provide
-// GRS bits when mantissa width is small
-// When M = 2, sticky bit should be 0 and round bit should be prod_mant[0]
-// When M >= 3, round and sticky are extracted from valid product result
-assign prod_mant_padded               = {prod_mant, 2'b00};
+// Split the full product into carry, valid mantissa and GRS
+assign prod_cout      = prod_mant[PROD_COUT_BIT];
+assign prod_ext_mant  = prod_mant[PROD_EXT_MANT_MSB -: EXT_MANT_WIDTH];
+assign prod_grs.guard = prod_mant[PROD_GUARD_BIT];
 
-// Assign result product mantissa, carry out and GRS bits
-always_comb begin : prod_result_assign
-    flags_out.prod_cout  = prod_mant[PROD_COUT_BIT];
-    prod_mant_out        = prod_mant[PROD_EXT_MANT_MSB -: $bits(fp_ext_mant_t)];
-    flags_out.grs.guard  = prod_mant[PROD_GUARD_BIT];
-    flags_out.grs.round  = prod_mant_padded[PROD_ROUND_BIT + 2];
-    flags_out.grs.sticky = |prod_mant_padded[PROD_STICKY_MSB + 2:0];
-end : prod_result_assign
+`GENERATE_START
+if (MANTISSA_WIDTH >= 2) begin : g_has_round_bit
+    assign prod_grs.round  = prod_mant[MANTISSA_WIDTH - 2];
+end : g_has_round_bit
+else begin : g_no_round_bit
+    assign prod_grs.round  = '0;
+end : g_no_round_bit
 
-// The product result of two mantissas
-// Because of both two mantissa are 'forced normalized',
-// the format of each mantissa is 1.XXXXXXXX...
-// So the product of these two mantissas is in range [1.XXXX..., 4.0000) (dec)
-// i.e. the largest product should be less than 11.1111... (bin)
-// and the smallest product should be 01.0000... (bin)
-// So we do not need any left align, only right align needed
+// Sticky bits reduce
+if (MANTISSA_WIDTH >= 3) begin : g_has_sticky
+    assign prod_grs.sticky = |prod_mant[MANTISSA_WIDTH - 3:0];
+end : g_has_sticky
+else begin : g_no_sticky
+    assign prod_grs.sticky = '0;
+end : g_no_sticky
+`GENERATE_END
 
-// Exponent extract
-hsf2_exp_extract
-#(
-    .EXPONENT_WIDTH(EXPONENT_WIDTH),
-    .LZC_WIDTH     (LZC_WIDTH     )
-)
-exp_a_extract_inst
-(
-    .exp_in   (op_a_fp.exp),
-    .denorm_in(op_a_denorm),
-    .lzc_in   (lzc_mant_a ),
-    .real_exp (rexp_a     )
-);
+// Product exponent pre-calculation
+// We calculate the product exponent in advanced for both
+// PCOUT = 0 and PCOUT = 1. We don't needed to wait the carry out
+// from multiplier.
 
-hsf2_exp_extract
-#(
-    .EXPONENT_WIDTH(EXPONENT_WIDTH),
-    .LZC_WIDTH     (LZC_WIDTH     )
-)
-exp_b_extract_inst
-(
-    .exp_in   (op_b_fp.exp),
-    .denorm_in(op_b_denorm),
-    .lzc_in   (lzc_mant_b ),
-    .real_exp (rexp_b     )
-);
+assign prod_exp       = rexp_t'(prod_exp_in);
+assign prod_exp_le0   = (prod_exp <= rexp_t'(0));
 
-// Exponent summary
-hsf2_exp_sum #(
-    .EXPONENT_WIDTH(EXPONENT_WIDTH),
-    .REXP_WIDTH    (REXP_WIDTH    )
-)
-rexp_sum_inst
-(
-    .rexp_a_in(rexp_a   ),
-    .rexp_b_in(rexp_b   ),
-    .prod_exp (prod_exp )
-);
+// If prod_exp <= 0, right shift amount should always be 1 - prod_exp
+assign rsft_raw       = rexp_t'(1) - prod_exp;
+assign rsft_denorm    = (rsft_raw >= rexp_t'(SFT_DATA_WIDTH)) ?
+    sft_amt_t'(SFT_DATA_WIDTH) : rsft_raw[SFT_AMT_WIDTH - 1:0];
 
-assign prod_exp_out                   = prod_exp;
+assign exp_p0         = (prod_exp < rexp_t'(1)) ?
+    '0 : prod_exp[EXPONENT_WIDTH - 1:0];
+assign exp_p1         = (prod_exp < rexp_t'(0)) ?
+    '0 : (prod_exp[EXPONENT_WIDTH - 1:0] + fp_exp_t'(1));
 
-// Special value flags
-// Fix in 0.2, remove the early determination of underflow and overflow
-assign flags_out.result_inf           = sr_pre_inf;
-assign flags_out.result_zero          = sr_pre_zero;
+assign ovfl_p0        = (prod_exp > EDGE_REXP);
+assign ovfl_p1        = (prod_exp >= EDGE_REXP);
 
-// For linter: avoid unused bits
-assign _unused_ok                     = &{1'b0, op_a_fp.sign, op_b_fp.sign};
+// Product result output select
+always_comb begin : prod_out_mux
+    if (flags_in.result_zero) begin
+        // Zero
+        sft_data_out          = '0;
+        rsft_amount_out       = '0;
+        exp_renorm_out        = '0;
+        flags_out.finite_ovfl = '0;
+    end
+    else if (flags_in.tiny_zero) begin
+        // Tiny zero (denorm x denorm), only sticky bit = 1
+        sft_data_out          = SFT_DATA_WIDTH'(1);
+        rsft_amount_out       = '0;
+        exp_renorm_out        = '0;
+        flags_out.finite_ovfl = '0;
+    end
+    else begin
+        // Normal
+        sft_data_out          = {prod_cout, prod_ext_mant, prod_grs};
+        rsft_amount_out       =  prod_exp_le0 ? rsft_denorm : sft_amt_t'(prod_cout);
+        exp_renorm_out        = prod_cout ? exp_p1 : exp_p0;
+        flags_out.finite_ovfl = !flags_in.result_nan && !flags_in.result_inf &&
+            (prod_cout ? ovfl_p1 : ovfl_p0);
+    end
+end : prod_out_mux
+
+// Flags
+always_comb begin : flags_pass
+    flags_out.result_sign = flags_in.result_sign;
+    flags_out.result_nan  = flags_in.result_nan;
+    flags_out.result_inf  = flags_in.result_inf;
+end : flags_pass
 
 endmodule : hsf2_alu

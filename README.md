@@ -11,6 +11,14 @@ It can be configured to support various floating point formats by adjusting the 
 This IP is pipelined to achieve high throughput, making it suitable for applications requiring fast floating point arithmetic operations.
 
 ## Recent Updates
+### Dec 12, 2026
+Re-architected the 3-stage pipeline (`Preproc` → `ALU` → `Postproc`) to significantly improve fMax and reduce combinational area while preserving the 3-cycle latency (II = 1):
+
+- **Stage I (`Preproc`)**: Split operand classification, subnormal normalization, and exponent summation into a dedicated preprocessing stage so mantissa multiplication no longer shares a cycle with pre-normalization. When `bias >= MANTISSA_WIDTH + 2`, subnormal x subnormal products are detected directly as tiny nonzero underflow, allowing operand swapping to share a single `hsf2_hblzc` and `hsf2_lshift` (with an automatic dual-path fallback for narrow-exponent formats such as `fp4_e2m1` and `e1m3`). Upgraded `hsf2_hblzc` to LSB zero-padding with power-of-2 block concatenation (eliminating the block adder and pad subtractor) and upgraded `hsf2_lshift` to a configurable radix-N (default radix-4) barrel shifter.
+- **Stage II (`ALU`)**: Isolated the mantissa multiplier (`hsf2_cmul`) in the second stage and moved exponent adjustment, saturated subnormal right-shift amount calculation, and finite overflow pre-computation to run in parallel with multiplication.
+- **Stage III (`Postproc`)**: Merged renormalization and post-processing into the final stage. Replaced the serial `hsf2_grs_rshift` with `hsf2_jam_rshift` (reused from HSF3, combining radix-4 shifting with parallel grouped sticky-bit generation) and simplified rounding/packing by computing the exponent carry in parallel with the mantissa incrementer without a post-rounding shift mux.
+- Added the optional `EN_LAST_CTRL_PIPE` parameter (from HSF3) to enable control-signal registers in the final pipeline stage, breaking combinational `READY` paths in cascaded module chains.
+
 ### Dec 10, 2026
 We've found some performance problems of our architecture design. We would optimize this in future.
 

@@ -12,8 +12,8 @@
 // AUTHOR:    Onodera Tsusaki
 // EMAIL:     apertureelectronic@outlook.com
 //-------------------------------------------------------------------------
-// RELEASE VERSION: 0.3
-// VERSION DESCRIPTION: New clone from HSF3
+// RELEASE VERSION: 1.0
+// VERSION DESCRIPTION: Optimized radix-N shifter
 //-------------------------------------------------------------------------
 // RELEASES:
 // VERSION    AUTHOR        RELEASE DATE  DESCRIPTION
@@ -22,14 +22,17 @@
 //                                        when the data width is small
 // 0.3        O. Tsusaki    2026/12/11    Clone back from HSF3 to fix
 //                                        linting problems.
+// 1.0        O. Tsusaki    2026/12/11    Use radix-N shifter to optimize
+//                                        the area
 //-------------------------------------------------------------------------
 // PURPOSE: Unsigned left shifter (binary shifter)
 //
 //-------------------------------------------------------------------------
 // PARAMETERS:
-// PARAMETER NAME      RANGE       DESCRIPTION                 DEFAULT VALUE
-// DATA_WIDTH          1-128       Shifted data width          24
-// SFT_AMOUNT_WIDTH    1-128       Shift amount width          8
+// PARAMETER NAME      RANGE       DESCRIPTION                     DEFAULT VALUE
+// DATA_WIDTH          1-128       Shifted data width              24
+// SFT_AMOUNT_WIDTH    1-128       Shift amount width              8
+// RADIX_EXP2          1..30       Radix of each shift stage (2^N) 2
 //-FHDR--------------------------------------------------------------------
 
 `include "hs_ifr_global.svh"
@@ -44,7 +47,8 @@
 module hsf2_lshift
 #(
     parameter int DATA_WIDTH       = 24,
-    parameter int SFT_AMOUNT_WIDTH = 8
+    parameter int SFT_AMOUNT_WIDTH = 8,
+    parameter int RADIX_EXP2       = 2
 )
 (
     input  logic  [DATA_WIDTH - 1:0]       data_in,
@@ -53,61 +57,71 @@ module hsf2_lshift
     output logic  [DATA_WIDTH - 1:0]       data_out
 );
 
-genvar         stg, idx;
+genvar         stg;
+genvar         bit_idx;
 
-localparam int SFT_STAGES                            = $clog2(DATA_WIDTH);     // Barrel shifter stages
+localparam bit VALID_RADIX_EXP2  = (RADIX_EXP2 >= 1) && (RADIX_EXP2 <= 30);
+localparam int RADIX             = 2 ** (VALID_RADIX_EXP2 ? RADIX_EXP2 : 1);
+localparam int SHIFT_LIMIT_WIDTH = $clog2(DATA_WIDTH + 1);
+localparam int LOW_SHIFT_WIDTH = (SFT_AMOUNT_WIDTH < SHIFT_LIMIT_WIDTH) ?
+SFT_AMOUNT_WIDTH : SHIFT_LIMIT_WIDTH;
+localparam int SFT_BIT_WIDTH     = $clog2(RADIX);
+localparam int SFT_STAGES        = 1 + (LOW_SHIFT_WIDTH - 1) / SFT_BIT_WIDTH;
 
-typedef logic [DATA_WIDTH - 1:0] data_t;
-typedef logic [SFT_STAGES - 1:0] vld_sft_t;
+typedef logic [DATA_WIDTH - 1:0]      data_t;
+typedef logic [LOW_SHIFT_WIDTH - 1:0] sft_sel_t;
 
-vld_sft_t      vld_sft;
+sft_sel_t      sft_sel;
 
-// Valid shift amount truncate
-assign vld_sft      = sft_in[SFT_STAGES - 1:0];
+assign sft_sel                 = sft_in[LOW_SHIFT_WIDTH - 1:0];
 
-// Barrel shifter
 `GENERATE_START
-for (stg = 1; stg <= SFT_STAGES; stg++) begin : g_bsft_stage
-    localparam int STAGE_SFT    = (1 << (stg - 1));
+if (!VALID_RADIX_EXP2) begin : g_invalid_radix
+    initial $fatal(1, "hsf2_lshift RADIX_EXP2 must be between 1 and 30, got %0d", RADIX_EXP2);
+end : g_invalid_radix
 
-    logic  stg_do_shift;   // Indicate current stage need to be shifted or not
-    data_t prev_stg_data;  // Data from previous stage
-    data_t bsft_data;
+for (stg = 1; stg <= SFT_STAGES; stg++) begin : g_radix_stage
+    localparam int BIT_OFFSET     = SFT_BIT_WIDTH * (stg - 1);
+    localparam int REMAINING_BITS = LOW_SHIFT_WIDTH - BIT_OFFSET;
+    localparam int DIGIT_WIDTH    = (REMAINING_BITS < SFT_BIT_WIDTH) ? REMAINING_BITS : SFT_BIT_WIDTH;
+    localparam int SFT_CANDIDATES = 1 << DIGIT_WIDTH;
 
-    assign stg_do_shift         = vld_sft[stg - 1];
+    data_t prev_stage_data;
+    data_t stage_data;
+    data_t candidate [SFT_CANDIDATES];
 
     if (stg == 1) begin : g_first_stage
-        assign prev_stg_data = data_in;
+        assign prev_stage_data = data_in;
     end : g_first_stage
     else begin : g_later_stages
-        assign prev_stg_data = g_bsft_stage[stg - 1].bsft_data;
+        assign prev_stage_data = g_radix_stage[stg - 1].stage_data;
     end : g_later_stages
 
-    // Barrel shifting
-    for (idx = 0; idx < DATA_WIDTH; idx++) begin : g_bsft_bits
-        if (idx >= STAGE_SFT) begin : g_valid_bit_sft
-            // The shifted bit is still in the range of valid data
-            assign bsft_data[idx] = stg_do_shift ? prev_stg_data[idx - STAGE_SFT] : prev_stg_data[idx];
-        end : g_valid_bit_sft
-        else begin : g_invalid_bit_sft
-            // Shift 0 in
-            assign bsft_data[idx] = stg_do_shift ? '0 : prev_stg_data[idx];
-        end : g_invalid_bit_sft
-    end : g_bsft_bits
-end : g_bsft_stage
-`GENERATE_END
+    assign candidate[0]           = prev_stage_data;
 
-// Final output
-`GENERATE_START
-if (SFT_AMOUNT_WIDTH > SFT_STAGES) begin : g_sft_amt_gt_stg
-    logic full_shift_out;
+    for (bit_idx = 1; bit_idx < SFT_CANDIDATES; bit_idx++) begin : g_fixed_shift
+        localparam int SHIFT_COUNT = bit_idx << BIT_OFFSET;
 
-    assign full_shift_out = |sft_in[SFT_AMOUNT_WIDTH - 1:SFT_STAGES];
-    assign data_out       = full_shift_out ? '0 : g_bsft_stage[SFT_STAGES].bsft_data;
-end : g_sft_amt_gt_stg
-else begin : g_sft_amt_normal
-    assign data_out       = g_bsft_stage[SFT_STAGES].bsft_data;
-end : g_sft_amt_normal
+        if (SHIFT_COUNT < DATA_WIDTH) begin : g_sft_in_range
+            assign candidate[bit_idx] = prev_stage_data << SHIFT_COUNT;
+        end : g_sft_in_range
+        else begin : g_sft_zero
+            assign candidate[bit_idx] = '0;
+        end : g_sft_zero
+    end : g_fixed_shift
+
+    assign stage_data             = candidate[sft_sel[BIT_OFFSET +: DIGIT_WIDTH]];
+end : g_radix_stage
+
+if (SFT_AMOUNT_WIDTH > LOW_SHIFT_WIDTH) begin : g_large_sft
+    logic high_sft;
+
+    assign high_sft = |sft_in[SFT_AMOUNT_WIDTH - 1:LOW_SHIFT_WIDTH];
+    assign data_out = high_sft ? '0 : g_radix_stage[SFT_STAGES].stage_data;
+end : g_large_sft
+else begin : g_low_sft
+    assign data_out = g_radix_stage[SFT_STAGES].stage_data;
+end : g_low_sft
 `GENERATE_END
 
 endmodule : hsf2_lshift
